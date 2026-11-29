@@ -403,12 +403,26 @@ export async function incrementVideoViews(videoIdOrUrl: string): Promise<void> {
       return;
     }
 
-    // 3. Fallback: If doc doesn't exist yet, merge views increment into videoIdOrUrl
-    await setDoc(directRef, { views: increment(1), is_active: true, created_at: serverTimestamp() }, { merge: true });
+    // 3. No matching video: do nothing. (Previously this created a stub doc
+    // with is_active:true, which resurrected deleted videos.)
   } catch (err) {
     console.warn('Error incrementing video views:', videoIdOrUrl, err);
   }
 }
+
+/**
+ * Check if video data is real (has a playable URL).
+ * Stub docs (created by old code on views of deleted videos) have no
+ * direct_url or hls_url and are hidden from lists and totals.
+ */
+function isRealVideoData(data: Record<string, any>): boolean {
+  return !!(data.direct_url || data.hls_url);
+}
+
+/**
+ * Subscribe in real-time to all videos in Firestore
+ * Only returns real videos (has direct_url or hls_url), excluding stub docs.
+ */
 
 /**
  * Fetches an active video stream directly and increments its view by 1
@@ -427,15 +441,14 @@ export async function fetchNextVideoAndTrackView(excludeIds: string[] = []): Pro
     const chosenId = chosenDoc.id;
     const docData = chosenDoc.data();
 
-    // Increment view atomically in Firestore
-    await updateDoc(doc(db, VIDEOS_COLLECTION, chosenId), { views: increment(1) });
-
+    // Does NOT count a view (fetching is not watching; the public site counts
+ * views after real playback). Return raw doc data without incrementing views.
     return {
       id: chosenId,
       page_url: docData.page_url || docData.source_webpage || '',
       source_webpage: docData.source_webpage || docData.page_url || '',
       direct_url: docData.direct_url || '',
-      views: (typeof docData.views === 'number' ? docData.views : 0) + 1,
+      views: typeof docData.views === 'number' ? docData.views : 0,
       likes: typeof docData.likes === 'number' ? docData.likes : 0,
       creatorId: docData.creatorId || undefined,
       category: docData.category || undefined,
@@ -478,6 +491,21 @@ export function subscribeToTotalViews(
       if (onError) onError(err);
     }
   );
+}
+
+/**
+ * Number of video_view events in a local-date range ("YYYY-MM-DD", '' = open
+ * side). Server-side aggregation: costs ~1 read per 1,000 matching events, no
+ * documents are downloaded. Uses the existing events(event_type,timestamp) composite
+ * index. This is the true "views in range" (the videos.views sum is lifetime
+ * and cannot be filtered by date).
+ */
+export async function countViewEvents(startDate: string, endDate: string): Promise<number> {
+  const clauses: QueryConstraint[] = [where('event_type', '==', 'video_view')];
+  if (startDate) clauses.push(where('timestamp', '>=', new Date(`${startDate}T00:00:00`)));
+  if (endDate) clauses.push(where('timestamp', '<=', new Date(`${endDate}T23:59:59.999`)));
+  const snap = await getCountFromServer(query(collection(db, EVENTS_COLLECTION), ...clauses));
+  return snap.data().count;
 }
 
 /**
@@ -872,14 +900,15 @@ export async function logTelemetryEvent(
       dailyUpdates.progressDrags = increment(1);
     }
 
-    // Atomically increment views on the specific video document in Firestore
-    if (eventData.video_id) {
-      await incrementVideoViews(eventData.video_id);
-    } else if (type === 'video_view' || type === 'page_view') {
-      const match = eventData.details?.match(/(?:video_id|vid|stream):\s*([a-zA-Z0-9_\-]+)/i);
-      if (match && match[1]) {
-        await incrementVideoViews(match[1]);
+    // Only a video_view event counts as a view. Hearts, unmutes, seeks,
+    // app-download clicks etc. carry a video_id too and must NOT add views.
+    if (type === 'video_view') {
+      let viewedId = eventData.video_id;
+      if (!viewedId) {
+        const match = eventData.details?.match(/(?:video_id|vid|stream):\s*([a-zA-Z0-9_\-]+)/i);
+        viewedId = match && match[1] ? match[1] : '';
       }
+      if (viewedId) await incrementVideoViews(viewedId);
     }
 
     if (Object.keys(adminUpdates).length > 0) {
