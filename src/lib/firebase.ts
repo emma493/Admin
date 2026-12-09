@@ -460,7 +460,7 @@ export async function fetchNextVideoAndTrackView(excludeIds: string[] = []): Pro
     const docData = chosenDoc.data();
 
     // Does NOT count a view (fetching is not watching; the public site counts
- * views after real playback). Return raw doc data without incrementing views.
+    // * views after real playback). Return raw doc data without incrementing views.
     return {
       id: chosenId,
       page_url: docData.page_url || docData.source_webpage || '',
