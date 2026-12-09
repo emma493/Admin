@@ -30,8 +30,6 @@ const VideoRow = memo(function VideoRow({
   onToggle,
   onDelete,
   onAssign,
-  onSelect,
-  selected,
   busy,
   assignBusy,
 }: {
@@ -40,8 +38,6 @@ const VideoRow = memo(function VideoRow({
   onToggle: (id: string, current: boolean) => void;
   onDelete: (id: string) => void;
   onAssign: (id: string, category: VideoCategory) => void;
-  onSelect?: (id: string, checked: boolean) => void;
-  selected?: boolean;
   busy: boolean;
   assignBusy: boolean;
 }) {
@@ -49,16 +45,6 @@ const VideoRow = memo(function VideoRow({
   return (
     <div className="rounded-[14px] p-4 grid gap-2.5" style={surface}>
       <div className="flex items-center gap-2 flex-wrap">
-        {onSelect && (
-          <label className="flex items-center gap-1 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={!!selected}
-              onChange={(e) => onSelect(v.id, e.target.checked)}
-              className="w-4 h-4 rounded text-[#FF2B55] bg-[#16171D] border border-white/[0.1] focus:ring-0 cursor-pointer"
-            />
-          </label>
-        )}
         <span
           className="text-[11px] font-black uppercase tracking-[0.1em] px-2 py-0.5 rounded-full"
           style={{
@@ -147,9 +133,7 @@ export default function VideosPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [assignId, setAssignId] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
-  const [clearConfirm, setClearConfirm] = useState(false);
   const [labelBusy, setLabelBusy] = useState(false);
   const [labelDone, setLabelDone] = useState<string | null>(null);
 
@@ -237,37 +221,7 @@ export default function VideosPage() {
     }
   };
 
-  const toggleSelect = (id: string, checked: boolean) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (checked) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-  };
-
-  const selectAll = () => {
-    setSelectedIds(new Set(filtered.map((v) => v.id)));
-  };
-
-  const clearSelection = () => setSelectedIds(new Set());
-
-  const isAllSelected = filtered.length > 0 && filtered.every((v) => selectedIds.has(v.id));
-
-  const onBulkDelete = async (ids: string[]) => {
-    if (bulkBusy || ids.length === 0) return;
-    if (!window.confirm(`Delete ${ids.length} video${ids.length === 1 ? '' : 's'}? This can't be undone.`))
-      return;
-    setBulkBusy(true);
-    try {
-      await deleteVideoDocs(ids);
-      clearSelection();
-    } finally {
-      setBulkBusy(false);
-    }
-  };
-
-  const onClearAll = async () => {
+  const onDeleteAll = async () => {
     if (bulkBusy || filtered.length === 0) return;
     if (
       !window.confirm(
@@ -278,7 +232,6 @@ export default function VideosPage() {
     setBulkBusy(true);
     try {
       await deleteVideoDocs(filtered.map((v) => v.id));
-      clearSelection();
     } finally {
       setBulkBusy(false);
     }
@@ -338,12 +291,12 @@ export default function VideosPage() {
         <button
           type="button"
           disabled={bulkBusy || filtered.length === 0}
-          onClick={onClearAll}
+          onClick={onDeleteAll}
           className="px-4 py-2 rounded-[10px] text-[13px] font-bold text-[#E1E2E6] hover:text-white disabled:opacity-40 flex items-center gap-1.5"
           style={{ background: '#16171D', border: '1px solid rgba(255,255,255,0.1)' }}
         >
           {bulkBusy && <Loader2 size={13} className="animate-spin" />}
-          Clear all ({filtered.length})
+          Delete All ({filtered.length})
         </button>
       </div>
 
@@ -414,35 +367,6 @@ export default function VideosPage() {
 
         {/* List */}
         <div className="grid gap-3 content-start min-w-0 max-w-full">
-          {selectedIds.size > 0 && (
-            <div className="rounded-[14px] p-3 grid gap-2" style={surface}>
-              <div className="flex items-center justify-between">
-                <span className="text-[#E1E2E6] text-[13px] font-bold">
-                  {selectedIds.size} video{selectedIds.size === 1 ? '' : 's'} selected
-                </span>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={isAllSelected ? clearSelection : selectAll}
-                    className="px-3 py-1.5 rounded-[8px] text-[12px] font-bold text-[#8A8B91] hover:text-white"
-                    style={{ background: '#16171D', border: '1px solid rgba(255,255,255,0.1)' }}
-                  >
-                    {isAllSelected ? 'Deselect all' : 'Select all'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={bulkBusy}
-                    onClick={() => onBulkDelete([...selectedIds])}
-                    className="px-4 py-2 rounded-[10px] text-[13px] font-bold text-white disabled:opacity-60 flex items-center gap-1.5"
-                    style={{ background: '#FF2B55' }}
-                  >
-                    {bulkBusy && <Loader2 size={13} className="animate-spin" />}
-                    Delete selected
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
           {legacyVideos.length > 0 && (
             <div className="rounded-[14px] p-4 grid gap-2" style={surface}>
               <div className="flex items-center gap-2 text-white text-[14px] font-bold">
@@ -494,8 +418,6 @@ export default function VideosPage() {
                 onToggle={onToggle}
                 onDelete={onDelete}
                 onAssign={onAssign}
-                onSelect={toggleSelect}
-                selected={selectedIds.has(v.id)}
                 busy={busyId === v.id}
                 assignBusy={assignId === v.id}
               />
