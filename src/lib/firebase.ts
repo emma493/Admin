@@ -7,6 +7,7 @@ import {
   setDoc,
   updateDoc,
   deleteDoc,
+  writeBatch,
   getDocs,
   getDoc,
   serverTimestamp,
@@ -340,6 +341,23 @@ export async function deleteVideoDoc(id: string): Promise<void> {
     await deleteDoc(docRef);
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `${VIDEOS_COLLECTION}/${id}`);
+    throw err;
+  }
+}
+
+/**
+ * Delete multiple videos from Firestore in a single write batch.
+ */
+export async function deleteVideoDocs(ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  try {
+    const batch = writeBatch(db);
+    for (const id of ids) {
+      batch.delete(doc(db, VIDEOS_COLLECTION, id));
+    }
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `${VIDEOS_COLLECTION}/bulk(${ids.length})`);
     throw err;
   }
 }
